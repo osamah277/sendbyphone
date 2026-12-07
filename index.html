@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Send files between your phone and computer without email or an account."
+    />
+    <meta name="theme-color" content="#f6f7f4" />
+    <title>SendByPhone — move files, simply</title>
+  </head>
+  <body>
+    <main class="page-shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="SendByPhone home">
+          <span class="brand-mark" aria-hidden="true">↗</span>
+          <span>sendbyphone</span>
+        </a>
+        <span class="topbar-note">No email. No account.</span>
+      </header>
+
+      <section class="hero" aria-labelledby="page-title">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="eyebrow-dot"></span> A little less hassle</p>
+          <h1 id="page-title">Your phone and computer, <em>finally in sync.</em></h1>
+          <p class="hero-description">
+            Send photos, videos, and files between your devices. Just scan, choose, and send.
+          </p>
+        </div>
+        <div class="transfer-card" id="transfer-card">
+          <div class="card-heading">
+            <div>
+              <p class="step-label" id="step-label">ON YOUR COMPUTER</p>
+              <h2 id="card-title">Ready to receive</h2>
+            </div>
+            <span class="connection-status" id="connection-status">
+              <span class="status-dot"></span>
+              <span id="status-text">Connecting</span>
+            </span>
+          </div>
+
+          <div class="setup-content" id="setup-content" hidden>
+            <div class="qr-panel" id="qr-panel">
+              <canvas id="qr-code" aria-label="QR code to connect another device"></canvas>
+              <p>Scan with your phone camera</p>
+            </div>
+            <div class="room-divider"><span>OR ENTER THIS CODE</span></div>
+            <div class="room-code-row">
+              <code id="room-code">—</code>
+              <button class="copy-button" id="copy-code" type="button" aria-label="Copy room code">
+                Copy
+              </button>
+            </div>
+            <p class="setup-hint" id="setup-hint">
+              Keep this page open. Your devices connect directly.
+            </p>
+          </div>
+
+          <div class="connected-content" id="connected-content" hidden>
+            <div class="connected-banner">
+              <span class="connected-icon" aria-hidden="true">✓</span>
+              <div>
+                <strong id="connected-title">Device connected</strong>
+                <p id="connected-subtitle">Choose files on the other device to send them here.</p>
+              </div>
+            </div>
+            <div class="transfer-list" id="transfer-list" aria-live="polite"></div>
+          </div>
+
+          <div class="join-content" id="join-content" hidden>
+            <div class="join-icon" aria-hidden="true">⌁</div>
+            <p class="join-message" id="join-message">Joining the computer…</p>
+            <div class="manual-join" id="manual-join" hidden>
+              <label for="room-input">Or enter the room code</label>
+              <div class="join-row">
+                <input id="room-input" type="text" inputmode="text" autocomplete="off" placeholder="Paste room code" />
+                <button class="primary-button" id="join-button" type="button">Join</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="send-content" id="send-content" hidden>
+            <div class="send-intro">
+              <span class="send-icon" aria-hidden="true">↑</span>
+              <div>
+                <strong>Send something over</strong>
+                <p>Your files go straight to the connected device.</p>
+              </div>
+            </div>
+            <label class="file-picker" for="file-input">
+              <span class="file-picker-icon" aria-hidden="true">＋</span>
+              <span><strong>Choose files</strong><small>Photos, videos, or anything else</small></span>
+            </label>
+            <input id="file-input" type="file" multiple hidden />
+            <div class="transfer-list" id="send-transfer-list" aria-live="polite"></div>
+          </div>
+
+          <div class="error-content" id="error-content" hidden>
+            <div class="error-icon" aria-hidden="true">!</div>
+            <strong id="error-title">Couldn’t connect</strong>
+            <p id="error-message">Check your internet connection and try again.</p>
+            <button class="primary-button retry-button" id="retry-button" type="button">Try again</button>
+          </div>
+
+          <footer class="card-footer">
+            <span class="privacy-lock" aria-hidden="true">⌑</span>
+            <span>Files transfer directly between your devices. Nothing is stored here.</span>
+          </footer>
+        </div>
+        <p class="page-footnote">
+          Works in your browser · Keep both devices online and this page open
+        </p>
+      </section>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
