@@ -251,7 +251,9 @@ h2 {
   overflow: hidden;
   color: #2e5144;
   font-family: inherit;
-  font-size: 13px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 3px;
   text-overflow: ellipsis;
 }
 
@@ -275,6 +277,18 @@ h2 {
   font-size: 11px;
   line-height: 1.5;
   text-align: center;
+}
+
+.setup-manual-join {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #eff1ed;
+}
+
+.join-error {
+  margin: 7px 0 0;
+  color: #a55043;
+  font-size: 11px;
 }
 
 .join-content,
@@ -330,6 +344,8 @@ h2 {
   outline: none;
   color: #304c3e;
   font-size: 12px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
 }
 
 .join-row input:focus {

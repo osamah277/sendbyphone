@@ -13,6 +13,9 @@ const elements = {
   roomCode: document.querySelector("#room-code"),
   setupHint: document.querySelector("#setup-hint"),
   copyCode: document.querySelector("#copy-code"),
+  setupJoinForm: document.querySelector("#setup-join-form"),
+  setupRoomInput: document.querySelector("#setup-room-input"),
+  setupJoinError: document.querySelector("#setup-join-error"),
   chat: document.querySelector("#chat-content"),
   chatPeerName: document.querySelector("#chat-peer-name"),
   chatMessages: document.querySelector("#chat-messages"),
@@ -26,6 +29,7 @@ const elements = {
   manualJoin: document.querySelector("#manual-join"),
   roomInput: document.querySelector("#room-input"),
   joinButton: document.querySelector("#join-button"),
+  joinError: document.querySelector("#join-error"),
   error: document.querySelector("#error-content"),
   errorTitle: document.querySelector("#error-title"),
   errorMessage: document.querySelector("#error-message"),
@@ -33,11 +37,31 @@ const elements = {
 };
 
 const panels = ["setup", "chat", "join", "error"];
-const requestedRoom = new URLSearchParams(window.location.search).get("join");
 const objectUrls = new Set();
 let peer;
 let connection;
 let ownDevice;
+
+function normalizeRoomCode(value) {
+  const code = value.toUpperCase().replace(/[\s-]/g, "");
+  return /^[A-Z0-9]{8}$/.test(code) ? code : null;
+}
+
+function formatRoomCode(value) {
+  return `${value.slice(0, 4)}-${value.slice(4)}`;
+}
+
+function generateRoomCode() {
+  const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const random = new Uint8Array(8);
+  crypto.getRandomValues(random);
+  return Array.from(random, (byte) => alphabet[byte & 31]).join("");
+}
+
+function formatRoomInput(input) {
+  const code = input.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+  input.value = code.length > 4 ? formatRoomCode(code) : code;
+}
 
 function showPanel(panel) {
   for (const name of panels) elements[name].hidden = name !== panel;
@@ -260,27 +284,56 @@ function sendFiles(files) {
 }
 
 function connectToRoom(roomId) {
-  if (!peer || !roomId.trim()) return;
-  elements.manualJoin.hidden = true;
+  if (!peer || !roomId) return;
   elements.joinMessage.textContent = "Joining the computer…";
   setStatus("waiting", "Joining");
-  wireConnection(peer.connect(roomId.trim(), { reliable: true }), false);
+  wireConnection(peer.connect(roomId, { reliable: true }), false);
 }
 
-async function startRoom() {
-  showPanel(requestedRoom ? "join" : "setup");
-  elements.stepLabel.textContent = requestedRoom ? "CONNECTING TO COMPUTER" : "ON YOUR COMPUTER";
-  elements.cardTitle.textContent = requestedRoom ? "Joining your computer" : "Ready to receive";
-  setStatus("waiting", requestedRoom ? "Joining" : "Connecting");
+function joinWithCode(input, errorElement) {
+  const roomCode = normalizeRoomCode(input.value);
+  if (!roomCode) {
+    errorElement.textContent = "Enter all 8 letters and numbers from the code.";
+    errorElement.hidden = false;
+    input.focus();
+    return;
+  }
+  errorElement.hidden = true;
+  startRoom(roomCode, 0, true);
+}
 
-  peer = new Peer();
-  peer.on("open", async (id) => {
-    if (requestedRoom) {
-      connectToRoom(requestedRoom);
+async function startRoom(roomToJoin = null, hostAttempt = 0, showManualJoin = false) {
+  const joining = roomToJoin !== null;
+  if (joining) {
+    roomToJoin = normalizeRoomCode(roomToJoin);
+    if (!roomToJoin) {
+      showPanel("join");
+      elements.stepLabel.textContent = "CONNECT TO COMPUTER";
+      elements.cardTitle.textContent = "Enter a room code";
+      elements.joinMessage.textContent = "Use the short code shown on your computer.";
+      elements.manualJoin.hidden = false;
+      setStatus("offline", "Code needed");
+      return;
+    }
+  }
+
+  if (peer && !peer.destroyed) peer.destroy();
+  showPanel(joining ? "join" : "setup");
+  elements.stepLabel.textContent = joining ? "CONNECTING TO COMPUTER" : "ON YOUR COMPUTER";
+  elements.cardTitle.textContent = joining ? "Joining your computer" : "Ready to receive";
+  elements.manualJoin.hidden = !showManualJoin;
+  setStatus("waiting", joining ? "Joining" : "Connecting");
+
+  const currentPeer = joining ? new Peer() : new Peer(generateRoomCode());
+  peer = currentPeer;
+  currentPeer.on("open", async (id) => {
+    if (peer !== currentPeer) return;
+    if (joining) {
+      connectToRoom(roomToJoin);
       return;
     }
 
-    elements.roomCode.textContent = id;
+    elements.roomCode.textContent = formatRoomCode(id);
     const joinUrl = new URL(window.location.href);
     joinUrl.searchParams.set("join", id);
     try {
@@ -291,15 +344,20 @@ async function startRoom() {
       });
       elements.setup.hidden = false;
       elements.qrPanel.hidden = false;
-      elements.setupHint.textContent = "Keep this page open. Your devices connect directly.";
+      elements.setupHint.textContent = "Keep this page open; another device can scan or enter this code.";
     } catch (error) {
       showError("Couldn’t create a QR code", error.message);
     }
     setStatus("waiting", "Waiting for phone");
   });
-  peer.on("connection", (conn) => wireConnection(conn, true));
-  peer.on("error", (error) => {
-    if (error.type === "peer-unavailable" && requestedRoom) {
+  currentPeer.on("connection", (conn) => wireConnection(conn, true));
+  currentPeer.on("error", (error) => {
+    if (peer !== currentPeer) return;
+    if (!joining && error.type === "unavailable-id" && hostAttempt < 5) {
+      window.setTimeout(() => startRoom(null, hostAttempt + 1), 0);
+      return;
+    }
+    if (error.type === "peer-unavailable" && joining) {
       elements.joinMessage.textContent = "That room isn’t available. Check the code and try again.";
       elements.manualJoin.hidden = false;
       setStatus("offline", "Room not found");
@@ -307,13 +365,14 @@ async function startRoom() {
     }
     showError("Couldn’t connect", error.message || "Check your internet connection and try again.");
   });
-  peer.on("disconnected", () => {
+  currentPeer.on("disconnected", () => {
+    if (peer !== currentPeer) return;
     if (!connection?.open) {
       showError("Connection interrupted", "The connection service was interrupted. Reload to try again.");
     }
   });
 
-  if (requestedRoom) {
+  if (joining && !showManualJoin) {
     elements.joinMessage.textContent = "Joining the computer…";
     setTimeout(() => {
       if (!connection?.open) elements.manualJoin.hidden = false;
@@ -322,10 +381,10 @@ async function startRoom() {
 }
 
 elements.copyCode.addEventListener("click", async () => {
-  const roomCode = elements.roomCode.textContent;
+  const roomCode = elements.roomCode.textContent?.replace("-", "");
   if (!roomCode || roomCode === "—") return;
   try {
-    await navigator.clipboard.writeText(roomCode);
+    await navigator.clipboard.writeText(formatRoomCode(roomCode));
     elements.copyCode.textContent = "Copied";
     window.setTimeout(() => (elements.copyCode.textContent = "Copy"), 1500);
   } catch {
@@ -352,13 +411,20 @@ elements.fileInput.addEventListener("change", (event) => {
   sendFiles(Array.from(event.target.files || []));
   elements.fileInput.value = "";
 });
-elements.joinButton.addEventListener("click", () => connectToRoom(elements.roomInput.value));
+elements.setupJoinForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  joinWithCode(elements.setupRoomInput, elements.setupJoinError);
+});
+elements.joinButton.addEventListener("click", () => joinWithCode(elements.roomInput, elements.joinError));
+elements.setupRoomInput.addEventListener("input", () => formatRoomInput(elements.setupRoomInput));
+elements.roomInput.addEventListener("input", () => formatRoomInput(elements.roomInput));
 elements.roomInput.addEventListener("keydown", (event) => {
-  if (event.key === "Enter") connectToRoom(elements.roomInput.value);
+  if (event.key === "Enter") joinWithCode(elements.roomInput, elements.joinError);
 });
 elements.retryButton.addEventListener("click", () => window.location.reload());
 window.addEventListener("beforeunload", () => {
   for (const url of objectUrls) URL.revokeObjectURL(url);
 });
 
-startRoom();
+const requestedRoom = new URLSearchParams(window.location.search).get("join");
+startRoom(requestedRoom);

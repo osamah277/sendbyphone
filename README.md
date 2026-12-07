@@ -20,5 +20,7 @@ npm run dev
 The deployment workflow publishes the site to GitHub Pages whenever a change
 is pushed to `main`.
 
-The room connection uses PeerJS's public signaling service; file contents are
-sent directly between the devices over WebRTC.
+If the QR code does not scan, open the site on your phone and type the short
+8-character code shown on your computer. The room connection uses PeerJS's
+public signaling service; messages and media are sent directly between devices
+over WebRTC.
