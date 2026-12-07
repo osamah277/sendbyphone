@@ -2,9 +2,6 @@ import Peer from "peerjs";
 import QRCode from "qrcode";
 import "./style.css";
 
-const CHUNK_SIZE = 12 * 1024;
-const WINDOW_SIZE = 8;
-
 const elements = {
   stepLabel: document.querySelector("#step-label"),
   cardTitle: document.querySelector("#card-title"),
@@ -16,35 +13,34 @@ const elements = {
   roomCode: document.querySelector("#room-code"),
   setupHint: document.querySelector("#setup-hint"),
   copyCode: document.querySelector("#copy-code"),
-  connected: document.querySelector("#connected-content"),
-  connectedTitle: document.querySelector("#connected-title"),
-  connectedSubtitle: document.querySelector("#connected-subtitle"),
-  transferList: document.querySelector("#transfer-list"),
+  chat: document.querySelector("#chat-content"),
+  chatPeerName: document.querySelector("#chat-peer-name"),
+  chatMessages: document.querySelector("#chat-messages"),
+  chatEmpty: document.querySelector("#chat-empty"),
+  chatForm: document.querySelector("#chat-form"),
+  messageInput: document.querySelector("#message-input"),
+  sendButton: document.querySelector("#send-button"),
+  fileInput: document.querySelector("#file-input"),
   join: document.querySelector("#join-content"),
   joinMessage: document.querySelector("#join-message"),
   manualJoin: document.querySelector("#manual-join"),
   roomInput: document.querySelector("#room-input"),
   joinButton: document.querySelector("#join-button"),
-  send: document.querySelector("#send-content"),
-  fileInput: document.querySelector("#file-input"),
-  sendTransferList: document.querySelector("#send-transfer-list"),
   error: document.querySelector("#error-content"),
   errorTitle: document.querySelector("#error-title"),
   errorMessage: document.querySelector("#error-message"),
   retryButton: document.querySelector("#retry-button"),
 };
 
+const panels = ["setup", "chat", "join", "error"];
 const requestedRoom = new URLSearchParams(window.location.search).get("join");
+const objectUrls = new Set();
 let peer;
 let connection;
-let currentRoomId;
-let incomingFile;
-let pendingAck;
+let ownDevice;
 
 function showPanel(panel) {
-  for (const name of ["setup", "connected", "join", "send", "error"]) {
-    elements[name].hidden = name !== panel;
-  }
+  for (const name of panels) elements[name].hidden = name !== panel;
 }
 
 function setStatus(status, text) {
@@ -53,13 +49,11 @@ function setStatus(status, text) {
 }
 
 function setConnected(isHost) {
-  showPanel(isHost ? "connected" : "send");
-  elements.cardTitle.textContent = isHost ? "You’re connected" : "Ready to send";
-  elements.stepLabel.textContent = isHost ? "DEVICE CONNECTED" : "ON YOUR PHONE";
-  elements.connectedTitle.textContent = "Device connected";
-  elements.connectedSubtitle.textContent = isHost
-    ? "Choose files on the other device to send them here."
-    : "Choose files to send them to your computer.";
+  ownDevice = isHost ? "This computer" : "This phone";
+  showPanel("chat");
+  elements.cardTitle.textContent = "Your private chat";
+  elements.stepLabel.textContent = "CONNECTED DEVICE";
+  elements.chatPeerName.textContent = isHost ? "Your phone" : "Your computer";
   setStatus("online", "Connected");
 }
 
@@ -69,113 +63,6 @@ function showError(title, message) {
   elements.errorMessage.textContent = message;
   elements.cardTitle.textContent = "Connection interrupted";
   setStatus("offline", "Not connected");
-}
-
-function addTransferRow(container, name, detail) {
-  const row = document.createElement("div");
-  row.className = "transfer-row";
-  const nameElement = document.createElement("span");
-  nameElement.className = "transfer-name";
-  nameElement.textContent = name;
-  const detailElement = document.createElement("span");
-  detailElement.className = "transfer-detail";
-  detailElement.textContent = detail;
-  row.append(nameElement, detailElement);
-  container.prepend(row);
-  return detailElement;
-}
-
-function waitForAck(nextIndex) {
-  return new Promise((resolve, reject) => {
-    pendingAck = { nextIndex, resolve, reject };
-  });
-}
-
-function rejectPendingAck(error) {
-  if (!pendingAck) return;
-  pendingAck.reject(error);
-  pendingAck = undefined;
-}
-
-function handleMessage(data) {
-  if (data instanceof ArrayBuffer) {
-    if (!incomingFile) {
-      showError("Transfer interrupted", "Received file data without a transfer starting.");
-      return;
-    }
-
-    incomingFile.chunks.push(data);
-    incomingFile.received += data.byteLength;
-    incomingFile.chunkCount += 1;
-    if (
-      incomingFile.chunkCount % WINDOW_SIZE === 0 ||
-      incomingFile.received === incomingFile.size
-    ) {
-      connection.send({ type: "file-ack", nextIndex: incomingFile.chunkCount });
-    }
-    incomingFile.progress.textContent = `${formatBytes(incomingFile.received)} of ${formatBytes(incomingFile.size)}`;
-    return;
-  }
-
-  if (!data || typeof data !== "object") return;
-
-  if (data.type === "file-ack" && pendingAck && data.nextIndex >= pendingAck.nextIndex) {
-    pendingAck.resolve();
-    pendingAck = undefined;
-    return;
-  }
-
-  if (data.type === "file-start") {
-    incomingFile = {
-      name: data.name,
-      size: data.size,
-      mime: data.mime,
-      chunks: [],
-      received: 0,
-      chunkCount: 0,
-      progress: addTransferRow(elements.transferList, data.name, "Receiving…"),
-    };
-    return;
-  }
-
-  if (data.type === "file-end" && incomingFile) {
-    const file = incomingFile;
-    incomingFile = undefined;
-    const blob = new Blob(file.chunks, { type: file.mime || "application/octet-stream" });
-    const url = URL.createObjectURL(blob);
-    const download = document.createElement("a");
-    download.href = url;
-    download.download = file.name;
-    download.className = "download-link";
-    download.textContent = `Download ${file.name}`;
-    file.progress.replaceWith(download);
-    download.addEventListener("click", () => {
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    }, { once: true });
-    return;
-  }
-
-  if (data.type === "file-error") {
-    if (pendingAck) {
-      pendingAck.reject(new Error(data.message || "The other device stopped the transfer."));
-      pendingAck = undefined;
-    }
-    showError("Transfer stopped", data.message || "The other device stopped the transfer.");
-  }
-}
-
-function wireConnection(conn, isHost) {
-  connection = conn;
-  conn.on("open", () => setConnected(isHost));
-  conn.on("data", handleMessage);
-  conn.on("close", () => {
-    rejectPendingAck(new Error("The connection closed."));
-    showError("Device disconnected", "The connection closed. Reopen this page to start again.");
-  });
-  conn.on("error", (error) => {
-    rejectPendingAck(error);
-    showError("Connection error", error.message || "The devices could not stay connected.");
-  });
 }
 
 function formatBytes(bytes) {
@@ -190,57 +77,198 @@ function formatBytes(bytes) {
   return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[unitIndex]}`;
 }
 
-async function sendFiles(files) {
-  if (!connection?.open || files.length === 0) return;
+function appendLinkedText(container, text) {
+  const linkPattern = /https?:\/\/[^\s<>"']+/gi;
+  let cursor = 0;
 
-  for (const file of files) {
-    const progress = addTransferRow(
-      elements.sendTransferList,
-      file.name,
-      `Sending · 0 of ${formatBytes(file.size)}`,
-    );
-    const transferId = crypto.randomUUID();
+  for (const match of text.matchAll(linkPattern)) {
+    const rawUrl = match[0];
+    const url = rawUrl.replace(/[.,!?;:)\]}]+$/, "");
+    const start = match.index;
+    if (!url) continue;
+
+    container.append(document.createTextNode(text.slice(cursor, start)));
     try {
-      connection.send({
-        type: "file-start",
-        id: transferId,
-        name: file.name,
-        size: file.size,
-        mime: file.type,
-      });
-
-      let offset = 0;
-      let nextIndex = 0;
-      while (offset < file.size) {
-        const batchStart = nextIndex;
-        for (let sentInBatch = 0; sentInBatch < WINDOW_SIZE && offset < file.size; sentInBatch += 1) {
-          const chunk = await file.slice(offset, offset + CHUNK_SIZE).arrayBuffer();
-          connection.send(chunk);
-          offset += chunk.byteLength;
-          nextIndex += 1;
-        }
-        await waitForAck(nextIndex);
-        progress.textContent = `Sending · ${formatBytes(offset)} of ${formatBytes(file.size)}`;
-        if (nextIndex === batchStart) break;
+      const parsed = new URL(url);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        container.append(document.createTextNode(url));
+      } else {
+        const link = document.createElement("a");
+        link.href = parsed.href;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = url;
+        container.append(link);
       }
-
-      connection.send({ type: "file-end", id: transferId });
-      progress.textContent = `Sent · ${formatBytes(file.size)}`;
-    } catch (error) {
-      progress.textContent = "Transfer failed";
-      if (connection?.open) {
-        connection.send({ type: "file-error", message: error.message });
-      }
-      showError("Transfer failed", error.message || "Please reconnect and try again.");
-      return;
+    } catch {
+      container.append(document.createTextNode(url));
     }
+
+    const trailing = rawUrl.slice(url.length);
+    if (trailing) container.append(document.createTextNode(trailing));
+    cursor = start + rawUrl.length;
+  }
+
+  container.append(document.createTextNode(text.slice(cursor)));
+}
+
+function addMessage({ sender, text, file, timestamp = Date.now() }) {
+  elements.chatEmpty.hidden = true;
+  const message = document.createElement("article");
+  message.className = `chat-message ${sender === "me" ? "outgoing" : "incoming"}`;
+
+  if (file) {
+    if (!(file.data instanceof ArrayBuffer)) {
+      appendMessageError(message, "This attachment couldn’t be opened.");
+    } else {
+      const blob = new Blob([file.data], { type: file.mime || "application/octet-stream" });
+      const url = URL.createObjectURL(blob);
+      objectUrls.add(url);
+      const media = document.createElement("div");
+      media.className = "message-media";
+
+      if (file.mime?.startsWith("image/")) {
+        const image = document.createElement("img");
+        image.src = url;
+        image.alt = file.name;
+        image.loading = "lazy";
+        media.append(image);
+      } else if (file.mime?.startsWith("video/")) {
+        const video = document.createElement("video");
+        video.src = url;
+        video.controls = true;
+        video.preload = "metadata";
+        video.setAttribute("aria-label", file.name);
+        media.append(video);
+      }
+
+      const download = document.createElement("a");
+      download.href = url;
+      download.download = file.name;
+      download.className = "message-attachment";
+      download.textContent = `${file.name} · ${formatBytes(file.size)}`;
+      media.append(download);
+      message.append(media);
+    }
+  }
+
+  if (text) {
+    const body = document.createElement("div");
+    body.className = "message-text";
+    appendLinkedText(body, text);
+    message.append(body);
+  }
+
+  const meta = document.createElement("div");
+  meta.className = "message-meta";
+  const senderName = document.createElement("span");
+  senderName.textContent = sender === "me" ? ownDevice : elements.chatPeerName.textContent;
+  const time = document.createElement("time");
+  time.dateTime = new Date(timestamp).toISOString();
+  time.textContent = new Intl.DateTimeFormat(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(timestamp));
+  meta.append(senderName, time);
+  message.append(meta);
+  elements.chatMessages.append(message);
+  elements.chatMessages.scrollTop = elements.chatMessages.scrollHeight;
+}
+
+function appendMessageError(message, text) {
+  const error = document.createElement("p");
+  error.className = "message-error";
+  error.textContent = text;
+  message.append(error);
+}
+
+function handleMessage(data) {
+  if (!data || typeof data !== "object") return;
+
+  if (data.type === "chat-text" && typeof data.text === "string" && data.text.trim()) {
+    addMessage({
+      sender: "them",
+      text: data.text.slice(0, 10000),
+      timestamp: Number.isFinite(data.timestamp) ? data.timestamp : Date.now(),
+    });
+    return;
+  }
+
+  if (data.type === "chat-file" && typeof data.name === "string") {
+    addMessage({
+      sender: "them",
+      file: {
+        name: data.name.slice(0, 255),
+        mime: typeof data.mime === "string" ? data.mime : "",
+        size: Number.isFinite(data.size) ? data.size : 0,
+        data: data.data,
+      },
+      timestamp: Number.isFinite(data.timestamp) ? data.timestamp : Date.now(),
+    });
   }
 }
 
+function wireConnection(conn, isHost) {
+  connection = conn;
+  conn.on("open", () => setConnected(isHost));
+  conn.on("data", handleMessage);
+  conn.on("close", () => {
+    showError("Device disconnected", "The connection closed. Reopen this page to start again.");
+  });
+  conn.on("error", (error) => {
+    showError("Connection error", error.message || "The devices could not stay connected.");
+  });
+}
+
+function sendText(text) {
+  const trimmed = text.trim();
+  if (!connection?.open || !trimmed || trimmed.length > 10000) return;
+
+  const timestamp = Date.now();
+  connection.send({ type: "chat-text", text: trimmed, timestamp });
+  addMessage({ sender: "me", text: trimmed, timestamp });
+  elements.messageInput.value = "";
+  elements.messageInput.style.height = "auto";
+  elements.sendButton.disabled = true;
+}
+
+function sendFiles(files) {
+  if (!connection?.open) return;
+
+  for (const file of files) {
+    const timestamp = Date.now();
+    file.arrayBuffer().then((data) => {
+      if (!connection?.open) return;
+      const fileMessage = {
+        type: "chat-file",
+        name: file.name,
+        mime: file.type,
+        size: file.size,
+        timestamp,
+        data,
+      };
+      connection.send(fileMessage);
+      addMessage({
+        sender: "me",
+        file: { ...fileMessage, data },
+        timestamp,
+      });
+    }).catch((error) => {
+      addMessage({ sender: "me", text: `Could not attach ${file.name}: ${error.message}` });
+    });
+  }
+}
+
+function connectToRoom(roomId) {
+  if (!peer || !roomId.trim()) return;
+  elements.manualJoin.hidden = true;
+  elements.joinMessage.textContent = "Joining the computer…";
+  setStatus("waiting", "Joining");
+  wireConnection(peer.connect(roomId.trim(), { reliable: true }), false);
+}
+
 async function startRoom() {
-  requestedRoom
-    ? showPanel("join")
-    : showPanel("setup");
+  showPanel(requestedRoom ? "join" : "setup");
   elements.stepLabel.textContent = requestedRoom ? "CONNECTING TO COMPUTER" : "ON YOUR COMPUTER";
   elements.cardTitle.textContent = requestedRoom ? "Joining your computer" : "Ready to receive";
   setStatus("waiting", requestedRoom ? "Joining" : "Connecting");
@@ -251,7 +279,7 @@ async function startRoom() {
       connectToRoom(requestedRoom);
       return;
     }
-    currentRoomId = id;
+
     elements.roomCode.textContent = id;
     const joinUrl = new URL(window.location.href);
     joinUrl.searchParams.set("join", id);
@@ -293,18 +321,11 @@ async function startRoom() {
   }
 }
 
-function connectToRoom(roomId) {
-  if (!peer || !roomId.trim()) return;
-  elements.manualJoin.hidden = true;
-  elements.joinMessage.textContent = "Joining the computer…";
-  setStatus("waiting", "Joining");
-  wireConnection(peer.connect(roomId.trim(), { reliable: true }), false);
-}
-
 elements.copyCode.addEventListener("click", async () => {
-  if (!currentRoomId) return;
+  const roomCode = elements.roomCode.textContent;
+  if (!roomCode || roomCode === "—") return;
   try {
-    await navigator.clipboard.writeText(currentRoomId);
+    await navigator.clipboard.writeText(roomCode);
     elements.copyCode.textContent = "Copied";
     window.setTimeout(() => (elements.copyCode.textContent = "Copy"), 1500);
   } catch {
@@ -312,14 +333,32 @@ elements.copyCode.addEventListener("click", async () => {
   }
 });
 
-elements.joinButton.addEventListener("click", () => connectToRoom(elements.roomInput.value));
-elements.roomInput.addEventListener("keydown", (event) => {
-  if (event.key === "Enter") connectToRoom(elements.roomInput.value);
+elements.chatForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  sendText(elements.messageInput.value);
+});
+elements.messageInput.addEventListener("input", () => {
+  elements.messageInput.style.height = "auto";
+  elements.messageInput.style.height = `${Math.min(elements.messageInput.scrollHeight, 120)}px`;
+  elements.sendButton.disabled = !elements.messageInput.value.trim();
+});
+elements.messageInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    elements.chatForm.requestSubmit();
+  }
 });
 elements.fileInput.addEventListener("change", (event) => {
   sendFiles(Array.from(event.target.files || []));
   elements.fileInput.value = "";
 });
+elements.joinButton.addEventListener("click", () => connectToRoom(elements.roomInput.value));
+elements.roomInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") connectToRoom(elements.roomInput.value);
+});
 elements.retryButton.addEventListener("click", () => window.location.reload());
+window.addEventListener("beforeunload", () => {
+  for (const url of objectUrls) URL.revokeObjectURL(url);
+});
 
 startRoom();

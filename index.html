@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="Send files between your phone and computer without email or an account."
+      content="Send messages, links, photos, and videos between your phone and computer without email."
     />
     <meta name="theme-color" content="#f6f7f4" />
-    <title>SendByPhone — move files, simply</title>
+    <title>SendByPhone — chat between your devices</title>
   </head>
   <body>
     <main class="page-shell">
@@ -57,15 +57,36 @@
             </p>
           </div>
 
-          <div class="connected-content" id="connected-content" hidden>
-            <div class="connected-banner">
-              <span class="connected-icon" aria-hidden="true">✓</span>
+          <div class="chat-content" id="chat-content" hidden>
+            <div class="chat-peer">
+              <span class="chat-peer-icon" aria-hidden="true">↗</span>
               <div>
-                <strong id="connected-title">Device connected</strong>
-                <p id="connected-subtitle">Choose files on the other device to send them here.</p>
+                <strong id="chat-peer-name">Your phone</strong>
+                <p>Messages and media go directly between your devices</p>
               </div>
             </div>
-            <div class="transfer-list" id="transfer-list" aria-live="polite"></div>
+            <div class="chat-messages" id="chat-messages" role="log" aria-live="polite">
+              <div class="chat-empty" id="chat-empty">
+                <span aria-hidden="true">✦</span>
+                <strong>Say hello</strong>
+                <p>Send a message, share a link, or drop in a photo or video.</p>
+              </div>
+            </div>
+            <form class="chat-composer" id="chat-form">
+              <label class="attach-button" for="file-input" aria-label="Attach photos, videos, or files">
+                <span aria-hidden="true">＋</span>
+              </label>
+              <input id="file-input" type="file" accept="image/*,video/*" multiple hidden />
+              <textarea
+                id="message-input"
+                rows="1"
+                placeholder="Write a message…"
+                aria-label="Write a message"
+              ></textarea>
+              <button class="send-button" id="send-button" type="submit" aria-label="Send message" disabled>
+                <span aria-hidden="true">↑</span>
+              </button>
+            </form>
           </div>
 
           <div class="join-content" id="join-content" hidden>
@@ -80,22 +101,6 @@
             </div>
           </div>
 
-          <div class="send-content" id="send-content" hidden>
-            <div class="send-intro">
-              <span class="send-icon" aria-hidden="true">↑</span>
-              <div>
-                <strong>Send something over</strong>
-                <p>Your files go straight to the connected device.</p>
-              </div>
-            </div>
-            <label class="file-picker" for="file-input">
-              <span class="file-picker-icon" aria-hidden="true">＋</span>
-              <span><strong>Choose files</strong><small>Photos, videos, or anything else</small></span>
-            </label>
-            <input id="file-input" type="file" multiple hidden />
-            <div class="transfer-list" id="send-transfer-list" aria-live="polite"></div>
-          </div>
-
           <div class="error-content" id="error-content" hidden>
             <div class="error-icon" aria-hidden="true">!</div>
             <strong id="error-title">Couldn’t connect</strong>
@@ -105,7 +110,7 @@
 
           <footer class="card-footer">
             <span class="privacy-lock" aria-hidden="true">⌑</span>
-            <span>Files transfer directly between your devices. Nothing is stored here.</span>
+            <span>Messages and media go directly between your devices. Nothing is stored here.</span>
           </footer>
         </div>
         <p class="page-footnote">

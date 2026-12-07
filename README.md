@@ -1,8 +1,9 @@
 # SendByPhone
 
-Send files between your phone and computer without email or an account. Open the
-site on your computer, scan its QR code with your phone, and choose files to
-send. Files are transferred peer-to-peer and are not stored by the app.
+Send messages, links, photos, and videos between your phone and computer without
+email or an account. Open the site on your computer, scan its QR code with your
+phone, and chat. Messages and media are transferred peer-to-peer and are not
+stored by the app.
 
 ## Website
 
