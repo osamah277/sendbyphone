@@ -101,6 +101,29 @@ function formatBytes(bytes) {
   return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[unitIndex]}`;
 }
 
+function getMimeType(name, mime) {
+  if (mime && mime !== "application/octet-stream") return mime;
+
+  const extension = name.split(".").pop()?.toLowerCase();
+  const knownTypes = {
+    avif: "image/avif",
+    bmp: "image/bmp",
+    gif: "image/gif",
+    heic: "image/heic",
+    heif: "image/heif",
+    jpeg: "image/jpeg",
+    jpg: "image/jpeg",
+    png: "image/png",
+    svg: "image/svg+xml",
+    webp: "image/webp",
+    mp4: "video/mp4",
+    m4v: "video/mp4",
+    mov: "video/quicktime",
+    webm: "video/webm",
+  };
+  return knownTypes[extension] || mime || "";
+}
+
 function appendLinkedText(container, text) {
   const linkPattern = /https?:\/\/[^\s<>"']+/gi;
   let cursor = 0;
@@ -142,22 +165,31 @@ function addMessage({ sender, text, file, timestamp = Date.now() }) {
   message.className = `chat-message ${sender === "me" ? "outgoing" : "incoming"}`;
 
   if (file) {
-    if (!(file.data instanceof ArrayBuffer)) {
+    const data = file.data instanceof ArrayBuffer
+      ? file.data
+      : ArrayBuffer.isView(file.data)
+        ? file.data.buffer.slice(file.data.byteOffset, file.data.byteOffset + file.data.byteLength)
+        : null;
+    if (!data) {
       appendMessageError(message, "This attachment couldn’t be opened.");
     } else {
-      const blob = new Blob([file.data], { type: file.mime || "application/octet-stream" });
+      const mime = getMimeType(file.name, file.mime);
+      const blob = new Blob([data], { type: mime || "application/octet-stream" });
       const url = URL.createObjectURL(blob);
       objectUrls.add(url);
       const media = document.createElement("div");
       media.className = "message-media";
 
-      if (file.mime?.startsWith("image/")) {
+      if (mime.startsWith("image/")) {
         const image = document.createElement("img");
         image.src = url;
         image.alt = file.name;
-        image.loading = "lazy";
+        image.addEventListener("error", () => {
+          image.remove();
+          appendMessageError(message, "This image format couldn’t be displayed. Download it to view it.");
+        }, { once: true });
         media.append(image);
-      } else if (file.mime?.startsWith("video/")) {
+      } else if (mime.startsWith("video/")) {
         const video = document.createElement("video");
         video.src = url;
         video.controls = true;
